@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student Grade Management System</title>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600&family=Zilla+Slab:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#eef5ef;--sheet:#fbfdfb;--ink:#17325c;--line:#b9d0c0;--red:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#101a17;--sheet:#17241f;--ink:#dce8f5;--line:#35503f;--red:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:var(--bg);color:var(--ink);font:16px "Libre Franklin",system-ui,sans-serif}
+main{max-width:860px;margin:auto}
+h1,h2{font-family:"Zilla Slab",Georgia,serif}
+h1{border-bottom:4px double var(--red);padding-bottom:8px}
+section{background:var(--sheet);border:1px solid var(--line);padding:16px;margin-bottom:16px}
+h2{margin-top:0}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+input,button{font:inherit;color:inherit;background:var(--sheet);border:1px solid var(--line);padding:8px;width:100%}
+button{width:auto;cursor:pointer;border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--red)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.fail{color:var(--red);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Student Grade Management System</h1>
+
+<section>
+  <h2 id="formTitle">Add student</h2>
+  <form id="form">
+    <div class="fields" id="fields">
+      <label>Roll no<input id="roll" type="number" min="1" step="1" required></label>
+      <label>Name<input id="name" required></label>
+    </div>
+    <p><button id="saveBtn">Add student</button> <button type="button" id="cancel" hidden>Cancel</button></p>
+    <p id="msg" role="status"></p>
+  </form>
+</section>
+
+<section>
+  <h2>Class report</h2>
+  <p id="report"></p>
+</section>
+
+<section>
+  <h2>Students by rank</h2>
+  <input id="search" placeholder="Search by name or roll no" aria-label="Search by name or roll no">
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Rank</th><th>Roll</th><th>Name</th><th>Total</th><th>%</th><th>Grade</th><th>Actions</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</section>
+</main>
+
+<script>
+const SUBJECTS = ["Maths", "Science", "English", "Java", "DBMS"];
+const KEY = "students";
+const $ = id => document.getElementById(id);
+let students = [];
+let editing = null; // roll number being edited
+
+try { students = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+
+SUBJECTS.forEach((s, i) => {
+  $("fields").insertAdjacentHTML("beforeend",
+    `<label>${s}<input id="m${i}" type="number" min="0" max="100" step="1" required></label>`);
+});
+
+const total = s => s.marks.reduce((a, b) => a + b, 0);
+const percent = s => total(s) / SUBJECTS.length;
+const passed = s => s.marks.every(m => m >= 40);
+function grade(s) {
+  if (!passed(s)) return "F";
+  const p = percent(s);
+  return p >= 90 ? "A+" : p >= 80 ? "A" : p >= 70 ? "B" : p >= 60 ? "C" : p >= 50 ? "D" : "E";
+}
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(students)); }
+  catch (e) { $("msg").textContent += " (This browser could not save the data.)"; }
+}
+
+function cell(row, text) {
+  const td = row.insertCell();
+  td.textContent = text; // textContent keeps typed names from running as HTML
+  return td;
+}
+
+function button(parent, label, action) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.onclick = action;
+  parent.append(b, " ");
+}
+
+function render() {
+  const ranked = [...students].sort((a, b) => total(b) - total(a));
+  const q = $("search").value.trim().toLowerCase();
+  $("rows").innerHTML = "";
+
+  ranked.forEach((s, i) => {
+    if (q && !s.name.toLowerCase().includes(q) && String(s.roll) !== q) return;
+    const row = $("rows").insertRow();
+    [i + 1, s.roll, s.name, total(s), percent(s).toFixed(2)].forEach(v => cell(row, v));
+    cell(row, grade(s)).className = passed(s) ? "" : "fail";
+    const actions = cell(row, "");
+    button(actions, "Edit", () => edit(s));
+    button(actions, "Delete", () => remove(s));
+  });
+  if (!$("rows").rows.length) {
+    const td = cell($("rows").insertRow(), students.length ? "No match found." : "No students yet. Add one above.");
+    td.colSpan = 7;
+  }
+
+  if (!ranked.length) { $("report").textContent = "The report appears once you add a student."; return; }
+  const avg = ranked.reduce((a, s) => a + percent(s), 0) / ranked.length;
+  const rate = 100 * ranked.filter(passed).length / ranked.length;
+  $("report").textContent =
+    `Students: ${ranked.length}. Class average: ${avg.toFixed(2)}%. Pass rate: ${rate.toFixed(2)}%. ` +
+    `Highest total: ${ranked[0].name}. Lowest total: ${ranked[ranked.length - 1].name}.`;
+}
+
+function reset() {
+  editing = null;
+  $("form").reset();
+  $("roll").disabled = false;
+  $("cancel").hidden = true;
+  $("formTitle").textContent = $("saveBtn").textContent = "Add student";
+}
+
+function edit(s) {
+  editing = s.roll;
+  $("roll").value = s.roll;
+  $("roll").disabled = true;
+  $("name").value = s.name;
+  s.marks.forEach((m, i) => $("m" + i).value = m);
+  $("cancel").hidden = false;
+  $("formTitle").textContent = $("saveBtn").textContent = "Update student";
+  $("form").scrollIntoView();
+}
+
+function remove(s) {
+  if (!confirm(`Delete ${s.name}?`)) return;
+  students = students.filter(x => x.roll !== s.roll);
+  if (editing === s.roll) reset();
+  $("msg").textContent = "Student deleted.";
+  save();
+  render();
+}
+
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const roll = Number($("roll").value);
+  const name = $("name").value.trim();
+  if (!name) { $("msg").textContent = "Enter a name."; return; }
+  if (editing === null && students.some(s => s.roll === roll)) {
+    $("msg").textContent = "That roll number already exists.";
+    return;
+  }
+  const record = { roll, name, marks: SUBJECTS.map((_, i) => Number($("m" + i).value)) };
+  if (editing === null) students.push(record);
+  else students = students.map(s => s.roll === editing ? record : s);
+  $("msg").textContent = editing === null ? "Student added." : "Student updated.";
+  reset();
+  save();
+  render();
+};
+
+$("cancel").onclick = reset;
+$("search").oninput = render;
+render();
+</script>
+</body>
+</html>
